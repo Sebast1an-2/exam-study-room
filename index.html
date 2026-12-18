@@ -115,6 +115,8 @@ function match(q,z){
  if(n===2)return /^(math\.)?sqrt(\(\))?$/.test(v);
  if(n===3)return /^\.?py$/.test(v);
  if(n===175)return raw.replace(/^'(.*)'$/,'$1').replaceAll('\\\\','\\')==='c:\\test.htm';
+ if(q.id==='pf41'&&/^\[\s*5\s+for\s+[a-zA-Z_]\w*\s+in\s+range\s*\(\s*1\s*,\s*11\s*\)\s*\]$/.test(raw))return true;
+ if(q.id==='pf49'&&/^\[\s*([a-zA-Z_]\w*)\s+for\s+\1\s+in\s+range\s*\(\s*(?:0\s*,\s*)?100\s*\)\s+if\s+0\s*==\s*\1\s*%\s*13\s*\]$/.test(raw))return true;
  if(n===41||n===49){
   const variable=/\bfor\s+([a-zA-Z_]\w*)\s+in\b/.exec(raw)?.[1];
   if(!variable)return false;
@@ -123,6 +125,7 @@ function match(q,z){
   v=v.replace(/range\(0,(10|100)\)/,'range($1)').replace('ifnoti%13','ifi%13==0')
  }
  if(n===46)return /^x\[(0)?:0\]=(\[3\]|\(3,\))$/.test(v);
+ if(q.id==='pf232'&&/^(?:[a-zA-Z_]\w*\s*=\s*)?\{\s*([a-zA-Z_]\w*)\s*:\s*([a-zA-Z_]\w*)\s+for\s+\1\s*,\s*\2\s+in\s+zip\s*\(\s*a\s*,\s*b\s*\)\s*\}$/.test(raw))return true;
  if(n===232)return /^(?:[a-zA-Z_]\w*=)?dict\(zip\(a,b\)\)$/.test(v);
  if(n===246)return v===a||v==='B>A';
  if(n===157||n===209||n===158||n===12)return raw===q.a;
