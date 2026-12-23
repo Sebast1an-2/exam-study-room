@@ -35,6 +35,14 @@ dialog{padding:16px}.topic summary{padding:6px 0}.topic .soft{min-width:90px}
 </style><style>
 .pycases{display:grid;gap:7px;margin:12px 0}.pycases details{border:1px solid #dbe3f1;border-radius:9px;padding:8px 10px;background:#fff}.pycases summary{cursor:pointer;font-weight:600}.pycasecontent{display:grid;gap:6px;margin-top:8px}.pycasecontent pre{margin:4px 0;max-height:240px;overflow:auto}.pybox .row{flex-wrap:wrap}.pybox [data-act="py-test"]{min-height:44px}.pybox{display:grid;gap:9px;margin:12px 0}.pybox textarea{width:100%;min-height:180px;resize:vertical;font:16px/1.55 ui-monospace,monospace;tab-size:4;background:#f7f9ff;color:#182035;padding:12px;border:1px solid #aab7d2;border-radius:10px}.pybox textarea.pyin{min-height:65px}.pybox pre,.pyexample pre{min-height:24px;max-height:240px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}.pybox .row{flex-wrap:wrap}.pyexample{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.pyexample pre{margin-top:4px}.pybox [hidden]{display:none!important}
 @media(min-width:1100px){.courses.separated{grid-template-columns:repeat(3,minmax(0,1fr))}.courses.separated .cover{padding:22px 18px}.courses.separated .cover h2{font-size:23px}.courses.separated .art{width:37%;right:0}}
+.pyeditorhost{border:1px solid #aab7d2;border-radius:10px;min-width:0;overflow:hidden;background:white}
+.pyeditorhost[hidden],#pycode[hidden]{display:none}
+.pyedittools{display:flex;gap:6px;flex-wrap:wrap}
+.pyedittools[hidden]{display:none}
+.pyedittools button{min-height:35px;min-width:38px;padding:4px 9px;background:#f0f4fc;border:1px solid #dbe3f1;border-radius:7px;font:14px/1.3 ui-monospace,Consolas,monospace}
+.pyedittools button:disabled{opacity:.45}
+.pyeditorhint{color:#657189;font-size:12px;line-height:1.6}
+@media(max-width:760px){.pyedittools button{min-height:44px;min-width:44px}.pyeditorhost .cm-scroller{max-height:48vh}.panel:has(.pybox) .actions{position:static;padding-bottom:10px}}
 </style>
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin><script src="program-data.js?v=1"></script><script src="program-runner.js?v=2"></script>
 </head><body><header><div class="wrap between"><button class="logo" data-act="home"><svg viewBox="0 0 40 40"><rect width="40" height="40" rx="12" fill="#345bec"/><path d="M9 11Q15 10 20 14Q25 10 31 11V28Q26 27 20 31Q14 27 9 28Z" fill="white"/><path d="M20 14V30" stroke="#b2c9ff" stroke-width="2"/><path d="m14 19 5 5 8-9" fill="none" stroke="#345bec" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>期末自习室</button><nav></nav></div></header><main class="wrap" id="app"></main><dialog id="picker"></dialog>
@@ -65,6 +73,7 @@ const stat=q=>db.stats[q.id]||{tries:0,wrong:0,streak:0},missed=q=>stat(q).wrong
 const btn=(act,label,cls='',extra='')=>`<button type="button" class="${cls}" data-act="${act}" ${extra}>${label}</button>`;
 const toggle=(act,label,on)=>btn(act,label,on?'on':'','aria-pressed="'+on+'"');
 function shell(view,html,scroll=true){
+ pyEditorHandle?.destroy();pyEditorHandle=null;
  if(view!=='quiz'&&pyOp){pyOp.abort();pyOp=null;}
  screen=view;
  $('nav').innerHTML=btn('home',icon('book')+'题库',view==='review'?'':'on')+btn('review',icon('note')+'错题本'+(bank.some(due)?' · '+bank.filter(due).length:''),view==='review'?'on':'')+`<small id="save" class="row ${saved?'':'alert'}">${saved?icon('save')+'本机保存':'无法保存进度'}</small>`;
@@ -246,7 +255,31 @@ function info(q,z){
  return '<strong>'+esc(q.k)+'</strong><p>'+esc(q.e)+'</p>'+compare(q,z)+(q.id[0]==='x'&&q.e!==notes[q.k]&&q.t!=='判断'?'<p class="muted">'+esc(notes[q.k])+'</p>':'')+(q.note?'<small class="alert">'+esc(q.note)+'</small>':'')+(q.src?'<small>'+(q.id[0]==='x'?'原题标注 · ':'来源 · ')+esc(q.src)+'</small>':'')
 }
 
-let pyOp=null,pyTestCache=null;
+let pyOp=null,pyTestCache=null,pyEditorHandle=null,pyEditorModule=null;
+function loadPyEditor(){
+ if(!pyEditorModule)pyEditorModule=import('./program-editor.js?v=1').catch(e=>{pyEditorModule=null;throw e});
+ return pyEditorModule;
+}
+function upgradePyEditor(){
+ const area=$('#pycode'),host=$('#pyeditorhost'),tools=$('#pyedittools');
+ if(!area||!host)return;
+ loadPyEditor().then(m=>{
+  if(area.isConnected&&area===$('#pycode')&&!pyEditorHandle){
+   pyEditorHandle=m.mountPythonEditor(area,host,tools);
+   $('#pyeditorhint').textContent=area.readOnly&&!tools?'已提交代码，仅供查看。':'Tab：4 个空格 · Shift+Tab：反缩进 · Enter：智能缩进 · Ctrl+Space：代码提示 · Esc 后按 Tab：离开编辑器';
+  }
+ }).catch(()=>{if(area.isConnected)$('#pyeditorhint').textContent='编辑器组件暂未加载，仍可使用下方普通编辑框。'});
+}
+function setPyCodeReadOnly(on){
+ const area=$('#pycode');if(!area)return;
+ area.readOnly=on;pyEditorHandle?.setReadOnly(on);
+ $('#pyedittools')?.querySelectorAll('button').forEach(b=>b.disabled=on);
+}
+function pyTools(){
+ const commands=[['indent','缩进','缩进 4 个空格'],['outdent','反缩进','减少缩进'],['(','()','圆括号'],['[','[]','方括号'],['{','{}','花括号'],['\'',"''",'单引号'],['"','""','双引号'],[':',':','冒号'],['comment','#','注释或取消注释'],['undo','↶','撤销'],['redo','↷','重做']];
+ return '<div id="pyedittools" class="pyedittools" hidden role="toolbar" aria-label="代码编辑快捷键">'+commands.map(([key,caption,title])=>'<button type="button" data-edit="'+esc(key)+'" title="'+esc(title)+'" aria-label="'+esc(title)+'">'+esc(caption)+'</button>').join('')+'</div>';
+}
+
 const pyDrafts=new Map();
 const pyDraftKey='study-pyxg-python-drafts-v1';
 function pyGetDraft(q){
@@ -268,7 +301,7 @@ function pyExample(q){
 }
 function pyEditor(q,r){
  const sample=q.tests[0][0];
- return pyExample(q)+'<div class="pybox"><label for="pycode"><strong>Python 3 代码</strong></label><textarea id="pycode" spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="off" maxlength="16000" placeholder="# 在这里写代码" '+(r?'readonly':'')+'>'+esc(r?.z??pyGetDraft(q))+'</textarea>'
+ return pyExample(q)+'<div class="pybox"><label for="pycode"><strong>Python 3 代码</strong></label>'+(r?'':pyTools())+'<textarea id="pycode" spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="off" maxlength="16000" placeholder="# 在这里写代码" '+(r?'readonly':'')+'>'+esc(r?.z??pyGetDraft(q))+'</textarea><div id="pyeditorhost" class="pyeditorhost" hidden></div><small id="pyeditorhint" class="pyeditorhint">正在加载代码编辑器…</small>'
  +(r?'':'<label for="pyin"><strong>运行用的输入</strong>（默认填入样例，可自己改）</label><textarea id="pyin" class="pyin" spellcheck="false" maxlength="16000">'+esc(sample)+'</textarea><div class="row">'+btn('py-run','运行自定义输入','soft')+btn('py-test','测试全部测试点','primary')+btn('py-stop','停止运行','soft','hidden')+'</div><small>可先测试全部测试点，不计入做题记录。提交相同代码时直接复用测试结果；修改代码后需要重新测试。</small><div id="pyresult" role="status" aria-live="polite"></div>')+'</div>';
 }
 const pyNormalize=s=>s.replace(/\r\n?/g,'\n').split('\n').map(x=>x.trimEnd()).join('\n').replace(/^\n+|\n+$/g,'');
@@ -297,7 +330,7 @@ async function pyRun(mode){
   if(!status.isConnected)return;
   $('[data-act="py-run"]').disabled=on;
   $('[data-act="py-test"]').disabled=on;
-  $('#pycode').readOnly=on;
+  setPyCodeReadOnly(on);
   $('[data-act="py-grade"]').disabled=on;
   $('[data-act="py-stop"]').hidden=!on;
  };
@@ -341,6 +374,7 @@ function show(keep=false){
  if(q.t==='程序'&&!r)globalThis.prewarmStudyPython?.();
  let result=r&&q.t==='程序'?pyFeedback(q,r):r?'<div class="result" role="status"><div class="'+(r.ok?'good':'bad')+'"><strong>'+icon(r.ok?'check':'cross')+(r.ok?' 回答正确':' 回答错误')+'</strong>　参考答案　<b>'+esc(label(q,q.a))+'</b>'+(r.ok?'':'<p>你的答案　'+esc(label(q,r.z))+'</p>')+'</div><div>'+info(q,r.z)+'</div></div>':'';
  shell('quiz','<div class="narrow"><div class="between topline"><h2>'+title+'</h2>'+btn('grid',icon('grid')+'答题卡 '+(pos+1)+' / '+ids.length,'soft')+'</div><article class="box panel"><div class="between"><span class="tag">'+(q.t==='程序'?'Python':labels[q.id[0]])+' · '+q.t+'题 '+esc(q.n)+'</span><small>本轮已答 '+answered+' / '+ids.length+'</small></div>'+track(answered,ids.length)+'<div class="question">'+question(q)+'</div>'+(q.t==='多选'&&!r?'<small>请选择所有正确选项，少选或多选均不得分。</small>':'')+'<div id="options">'+options(q,r)+'</div>'+result+'<div class="between actions">'+btn('prev','上一题','soft',pos?'':'disabled')+(r?btn('next',answered===ids.length?'查看结果':'下一题','primary'):q.t==='程序'?btn('py-grade','提交判题','primary'):q.t==='单选'||q.t==='判断'?'<small>点击选项即可查看解析</small>':btn('submit','提交答案','primary',chosen?'':'disabled'))+'</div></article><p class="muted stub">'+(title==='错题重练'?btn('review','返回错题本','link'):btn('home','返回题库','link'))+'</p></div>',!keep);
+ if(q.t==='程序')upgradePyEditor();
  if(keep&&r) $('.result').scrollIntoView({block:'nearest'});
 }
 function submit(){
@@ -516,12 +550,12 @@ function action(act){
  }
 }
 // Start loading as the user approaches the programming entry, without delaying other practice.
-document.addEventListener('pointerover',e=>{if(e.target.closest?.('[data-act="start:g"],[data-act="restart:g"]'))globalThis.prewarmStudyPython?.();});
-document.addEventListener('focusin',e=>{if(e.target.closest?.('[data-act="start:g"]'))globalThis.prewarmStudyPython?.();});
+document.addEventListener('pointerover',e=>{if(e.target.closest?.('[data-act="start:g"],[data-act="restart:g"]')){globalThis.prewarmStudyPython?.();loadPyEditor().catch(()=>{});}});
+document.addEventListener('focusin',e=>{if(e.target.closest?.('[data-act="start:g"]')){globalThis.prewarmStudyPython?.();loadPyEditor().catch(()=>{});}});
 document.addEventListener('click',e=>{const b=e.target.closest('button[data-act]');if(b&&!b.disabled)action(b.dataset.act)});
 document.addEventListener('input',e=>{if(e.target.id==='pycode'){pySaveDraft(current().id,e.target.value);pyTestCache=null;if($('#pyresult'))$('#pyresult').textContent='代码已修改，可重新测试。';}if(e.target.matches('.answers input'))$('[data-act="submit"]').disabled=Array.from(document.querySelectorAll('.answers input')).some(el=>!el.value.trim())});
 document.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.isComposing&&e.target.matches('.answers input')){const next=e.target.nextElementSibling;if(next)next.focus();else submit()}});
 home();
-if(db.lastArea==='g')setTimeout(()=>{if(screen==='home')globalThis.prewarmStudyPython?.();},250);
+if(db.lastArea==='g')setTimeout(()=>{if(screen==='home'){globalThis.prewarmStudyPython?.();loadPyEditor().catch(()=>{});}},250);
 if(shareURL()&&location.hash==='#share')openShare();
 </script></body></html>
